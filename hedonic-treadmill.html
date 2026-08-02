@@ -1,0 +1,947 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1">
+<title>Hedonic Treadmill — trajectory tracker</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;600;700&family=Inter:wght@400;500;600&family=Space+Mono:wght@400;700&display=swap" rel="stylesheet">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<style>
+  :root{
+    --ink:#12161d;
+    --ink-2:#0d1116;
+    --panel:#1b222c;
+    --panel-2:#222b38;
+    --line:rgba(236,231,221,0.08);
+    --chalk:#ece7dd;
+    --chalk-dim:#a9a49a;
+    --slate:#7c8797;
+    --slate-dim:#3a4250;
+    --amber:#e8a33d;
+    --amber-dim:rgba(232,163,61,0.28);
+    --moss:#82a67d;
+    --rust:#c1584b;
+    --radius:10px;
+  }
+  *{box-sizing:border-box;}
+  html,body{margin:0;padding:0;}
+  body{
+    background:
+      radial-gradient(ellipse at 20% -10%, rgba(232,163,61,0.06), transparent 55%),
+      radial-gradient(ellipse at 100% 0%, rgba(122,166,118,0.05), transparent 45%),
+      var(--ink);
+    color:var(--chalk);
+    font-family:'Inter',sans-serif;
+    -webkit-font-smoothing:antialiased;
+    min-height:100vh;
+  }
+  ::selection{background:var(--amber-dim);}
+  .wrap{max-width:1180px;margin:0 auto;padding:0 22px 80px;}
+
+  /* ---------- header ---------- */
+  header{padding:34px 22px 18px;max-width:1180px;margin:0 auto;}
+  .eyebrow{
+    font-family:'Barlow Condensed',sans-serif;
+    font-weight:600;letter-spacing:0.22em;text-transform:uppercase;
+    font-size:12px;color:var(--amber);margin:0 0 10px;
+    display:flex;align-items:center;gap:10px;
+  }
+  .eyebrow::before{content:'';width:22px;height:1px;background:var(--amber);display:inline-block;}
+  h1{
+    font-family:'Barlow Condensed',sans-serif;
+    font-weight:700;font-size:clamp(34px,6vw,58px);
+    letter-spacing:-0.01em;line-height:0.96;margin:0 0 12px;
+    text-transform:uppercase;
+  }
+  h1 span{color:var(--slate);}
+  .sub{font-size:15px;color:var(--chalk-dim);max-width:540px;line-height:1.55;margin:0;}
+
+  /* ---------- hero / 3d ---------- */
+  .hero{
+    position:relative;
+    margin:26px 22px 0;
+    max-width:1180px;
+    margin-left:auto;margin-right:auto;
+    height:min(64vh,560px);
+    min-height:380px;
+    border-radius:14px;
+    overflow:hidden;
+    background:
+      radial-gradient(ellipse at 50% 30%, #1a212c 0%, var(--ink-2) 75%);
+    border:1px solid var(--line);
+    opacity:0;
+    transition:opacity .9s ease;
+  }
+  .hero.ready{opacity:1;}
+  .hero canvas{display:block;width:100%;height:100%;}
+
+  .hud{
+    position:absolute;top:0;left:0;right:0;
+    display:flex;flex-wrap:wrap;gap:1px;
+    background:var(--line);
+    pointer-events:none;
+  }
+  .hud-item{
+    flex:1 1 130px;
+    background:rgba(18,22,29,0.72);
+    backdrop-filter:blur(6px);
+    padding:12px 16px;
+    pointer-events:auto;
+  }
+  .hud-label{
+    font-family:'Barlow Condensed',sans-serif;font-size:11px;
+    letter-spacing:0.14em;text-transform:uppercase;color:var(--slate);
+    margin:0 0 4px;
+  }
+  .hud-value{
+    font-family:'Space Mono',monospace;font-size:23px;font-weight:700;
+    display:flex;align-items:baseline;gap:6px;
+  }
+  .hud-value small{font-family:'Inter',sans-serif;font-size:11px;font-weight:500;color:var(--slate);}
+  .hud-value.amber{color:var(--amber);}
+  .hud-value.moss{color:var(--moss);}
+  .hud-value.rust{color:var(--rust);}
+
+  .hint{
+    position:absolute;bottom:12px;right:14px;
+    font-family:'Barlow Condensed',sans-serif;
+    font-size:11px;letter-spacing:0.1em;text-transform:uppercase;
+    color:var(--slate);
+    background:rgba(18,22,29,0.6);
+    padding:5px 10px;border-radius:20px;
+    border:1px solid var(--line);
+    pointer-events:none;
+  }
+  .empty-hint{
+    position:absolute;inset:0;display:flex;align-items:center;justify-content:center;
+    flex-direction:column;gap:6px;text-align:center;pointer-events:none;
+  }
+  .empty-hint p{margin:0;color:var(--slate);font-size:13px;max-width:280px;}
+  .empty-hint p.big{font-family:'Barlow Condensed',sans-serif;font-size:15px;letter-spacing:0.06em;text-transform:uppercase;color:var(--chalk-dim);}
+
+  .tooltip{
+    position:absolute;pointer-events:none;
+    background:var(--panel-2);border:1px solid var(--line);
+    border-radius:8px;padding:9px 12px;
+    font-size:12.5px;line-height:1.5;
+    box-shadow:0 8px 26px rgba(0,0,0,0.45);
+    opacity:0;transform:translate(-50%,-115%);
+    transition:opacity .12s ease;
+    max-width:200px;z-index:5;
+  }
+  .tooltip.show{opacity:1;}
+  .tooltip .t-label{font-weight:600;color:var(--chalk);display:block;margin-bottom:2px;}
+  .tooltip .t-meta{color:var(--slate);font-family:'Space Mono',monospace;font-size:11px;}
+
+  /* ---------- panels ---------- */
+  .grid{
+    display:grid;grid-template-columns:1fr 1fr;gap:18px;
+    margin-top:22px;
+  }
+  @media (max-width:820px){ .grid{grid-template-columns:1fr;} }
+
+  .panel{
+    background:var(--panel);
+    border:1px solid var(--line);
+    border-radius:var(--radius);
+    padding:20px 22px 22px;
+  }
+  .panel h2{
+    font-family:'Barlow Condensed',sans-serif;
+    font-size:14px;letter-spacing:0.14em;text-transform:uppercase;
+    color:var(--chalk-dim);margin:0 0 16px;
+    display:flex;align-items:center;justify-content:space-between;
+  }
+  .panel h2 .count{color:var(--slate);font-weight:500;letter-spacing:0;}
+
+  label{
+    display:block;font-size:12px;color:var(--slate);
+    margin:0 0 6px;letter-spacing:0.02em;
+  }
+  .field{margin-bottom:16px;}
+  input[type="text"], input[type="date"]{
+    width:100%;background:var(--panel-2);border:1px solid var(--line);
+    color:var(--chalk);border-radius:7px;padding:10px 12px;
+    font-family:'Inter',sans-serif;font-size:14px;outline:none;
+  }
+  input[type="text"]:focus, input[type="date"]:focus{border-color:var(--amber);}
+  input[type="range"]{
+    -webkit-appearance:none;width:100%;height:4px;border-radius:2px;
+    background:linear-gradient(90deg,var(--rust),var(--slate-dim) 50%,var(--moss));
+    outline:none;
+  }
+  input[type="range"]::-webkit-slider-thumb{
+    -webkit-appearance:none;width:16px;height:16px;border-radius:50%;
+    background:var(--amber);border:2px solid var(--ink);cursor:pointer;
+    box-shadow:0 0 0 3px rgba(232,163,61,0.18);
+  }
+  input[type="range"]::-moz-range-thumb{
+    width:16px;height:16px;border-radius:50%;background:var(--amber);
+    border:2px solid var(--ink);cursor:pointer;
+  }
+  .impact-row{display:flex;align-items:center;justify-content:space-between;margin-bottom:6px;}
+  .impact-badge{
+    font-family:'Space Mono',monospace;font-size:13px;font-weight:700;
+    padding:2px 9px;border-radius:20px;background:var(--panel-2);
+  }
+  .impact-word{font-size:12px;color:var(--slate);font-style:italic;}
+
+  button{
+    font-family:'Barlow Condensed',sans-serif;font-weight:600;
+    letter-spacing:0.08em;text-transform:uppercase;font-size:13.5px;
+    border:none;border-radius:7px;padding:11px 18px;cursor:pointer;
+    transition:transform .12s ease, filter .12s ease;
+  }
+  button:active{transform:scale(0.97);}
+  .btn-primary{background:var(--amber);color:#221605;width:100%;margin-top:4px;}
+  .btn-primary:hover{filter:brightness(1.08);}
+  .btn-ghost{
+    background:transparent;color:var(--slate);border:1px solid var(--line);
+    font-size:11px;padding:6px 10px;
+  }
+  .btn-ghost:hover{color:var(--rust);border-color:var(--rust);}
+
+  .settings-row{display:flex;justify-content:space-between;align-items:baseline;margin-bottom:8px;}
+  .settings-row .val{font-family:'Space Mono',monospace;color:var(--amber);font-size:13px;}
+  .settings-block{margin-bottom:20px;}
+  .settings-block p.hint-text{font-size:11.5px;color:var(--slate);margin:6px 0 0;line-height:1.5;}
+
+  /* ---------- event log ---------- */
+  .log-scroll{max-height:420px;overflow-y:auto;margin:0 -6px;padding:0 6px;}
+  .log-scroll::-webkit-scrollbar{width:6px;}
+  .log-scroll::-webkit-scrollbar-thumb{background:var(--slate-dim);border-radius:3px;}
+  .event-item{
+    display:flex;align-items:center;gap:12px;
+    padding:11px 4px;border-bottom:1px solid var(--line);
+    cursor:pointer;border-radius:6px;
+    transition:background .15s ease;
+  }
+  .event-item:hover, .event-item.focused{background:var(--panel-2);}
+  .event-item:last-child{border-bottom:none;}
+  .dot{width:9px;height:9px;border-radius:50%;flex:none;}
+  .dot.pos{background:var(--moss);box-shadow:0 0 8px rgba(130,166,125,0.6);}
+  .dot.neg{background:var(--rust);box-shadow:0 0 8px rgba(193,88,75,0.6);}
+  .ev-main{flex:1;min-width:0;}
+  .ev-label{font-size:13.5px;color:var(--chalk);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+  .ev-meta{font-size:11px;color:var(--slate);font-family:'Space Mono',monospace;margin-top:2px;}
+  .ev-impact{font-family:'Space Mono',monospace;font-size:13px;font-weight:700;flex:none;}
+  .ev-impact.pos{color:var(--moss);}
+  .ev-impact.neg{color:var(--rust);}
+  .ev-del{flex:none;background:none;border:none;color:var(--slate);font-size:16px;line-height:1;padding:4px 6px;cursor:pointer;}
+  .ev-del:hover{color:var(--rust);}
+  .log-empty{color:var(--slate);font-size:13px;padding:20px 4px;text-align:center;}
+
+  footer{
+    max-width:1180px;margin:0 auto;padding:30px 22px 0;
+    font-size:11.5px;color:var(--slate-dim);
+    display:flex;justify-content:space-between;flex-wrap:wrap;gap:8px;
+  }
+  footer a{color:var(--slate);}
+
+  .visually-hidden{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);}
+</style>
+</head>
+<body>
+
+<header>
+  <p class="eyebrow">Set point &amp; drift</p>
+  <h1>Hedonic<br><span>Treadmill</span></h1>
+  <p class="sub">Log what happens to you and how hard it hit. Every event spikes your happiness, then decays back toward your set point — the curve shows exactly where you are on that ride, and where it's projected to carry you next.</p>
+</header>
+
+<div class="hero" id="hero">
+  <div class="hud">
+    <div class="hud-item">
+      <p class="hud-label">Current level</p>
+      <p class="hud-value amber" id="hudCurrent">—</p>
+    </div>
+    <div class="hud-item">
+      <p class="hud-label">Set point</p>
+      <p class="hud-value" id="hudBaseline">—</p>
+    </div>
+    <div class="hud-item">
+      <p class="hud-label">Trend</p>
+      <p class="hud-value" id="hudTrend">—</p>
+    </div>
+    <div class="hud-item">
+      <p class="hud-label">Half-life</p>
+      <p class="hud-value" id="hudHalflife">—</p>
+    </div>
+  </div>
+  <div class="empty-hint" id="emptyHint">
+    <p class="big">No events yet</p>
+    <p>Log your first one below — the ribbon will pick it up and start decaying back toward your set point.</p>
+  </div>
+  <div class="hint">drag to orbit · scroll to zoom</div>
+  <div class="tooltip" id="tooltip"><span class="t-label" id="tLabel"></span><span class="t-meta" id="tMeta"></span></div>
+</div>
+
+<div class="wrap">
+  <div class="grid">
+    <section class="panel">
+      <h2>Log an event</h2>
+      <form id="eventForm">
+        <div class="field">
+          <label for="evLabel">What happened</label>
+          <input type="text" id="evLabel" placeholder="e.g. Got the promotion" maxlength="60" required>
+        </div>
+        <div class="field">
+          <label for="evDate">When</label>
+          <input type="date" id="evDate" required>
+        </div>
+        <div class="field">
+          <div class="impact-row">
+            <label style="margin:0;">How much it moved you</label>
+            <span class="impact-badge" id="impactBadge">0</span>
+          </div>
+          <input type="range" id="evImpact" min="-10" max="10" step="1" value="4">
+          <p class="impact-word" id="impactWord">neutral</p>
+        </div>
+        <button type="submit" class="btn-primary">Log event</button>
+      </form>
+
+      <div class="settings-block" style="margin-top:26px;">
+        <h2 style="margin-bottom:14px;">Model settings</h2>
+        <div class="settings-row"><label style="margin:0;">Set point (baseline)</label><span class="val" id="baselineVal">5.0</span></div>
+        <input type="range" id="baselineSlider" min="0" max="10" step="0.1" value="5">
+        <p class="hint-text">Where your happiness settles when nothing new is happening.</p>
+      </div>
+      <div class="settings-block">
+        <div class="settings-row"><label style="margin:0;">Adaptation half-life</label><span class="val" id="halflifeVal">14 days</span></div>
+        <input type="range" id="halflifeSlider" min="2" max="90" step="1" value="14">
+        <p class="hint-text">Days for an event's emotional pull to fade by half. Lower = you adapt fast.</p>
+      </div>
+      <button class="btn-ghost" id="resetBtn" type="button">Clear all data</button>
+    </section>
+
+    <section class="panel">
+      <h2>Event log <span class="count" id="evCount">0 logged</span></h2>
+      <div class="log-scroll" id="logScroll">
+        <div class="log-empty">Nothing logged yet.</div>
+      </div>
+    </section>
+  </div>
+</div>
+
+<footer>
+  <span>Model: impact decays exponentially by half-life toward your set point. Projection assumes no new events.</span>
+  <span>Not a mood-tracking substitute for professional support.</span>
+</footer>
+
+<script>
+(function(){
+  "use strict";
+
+  /* ============================================================
+     STATE + STORAGE
+  ============================================================ */
+  const STORAGE_KEY = 'treadmill-state-v1';
+  const DAY_MS = 86400000;
+  const reducedMotion = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+  let state = {
+    baseline: 5,
+    halflife: 14,
+    events: [] // {id, label, date (ISO), impact}
+  };
+
+  async function loadState(){
+    try{
+      const res = await window.storage.get(STORAGE_KEY, false);
+      if(res && res.value){
+        const parsed = JSON.parse(res.value);
+        if(parsed && Array.isArray(parsed.events)){
+          state = Object.assign(state, parsed);
+        }
+      }
+    }catch(e){
+      // no existing data, start fresh
+    }
+  }
+
+  let saveTimer = null;
+  function saveState(){
+    clearTimeout(saveTimer);
+    saveTimer = setTimeout(async () => {
+      try{
+        await window.storage.set(STORAGE_KEY, JSON.stringify(state), false);
+      }catch(e){
+        console.error('Save failed', e);
+      }
+    }, 200);
+  }
+
+  function uid(){ return Date.now().toString(36) + Math.random().toString(36).slice(2,7); }
+
+  /* ============================================================
+     MATH
+  ============================================================ */
+  function dateToMs(iso){ return new Date(iso + 'T12:00:00').getTime(); }
+
+  function happinessAt(ms){
+    let val = state.baseline;
+    for(const e of state.events){
+      const t = dateToMs(e.date);
+      if(t <= ms){
+        const days = (ms - t) / DAY_MS;
+        const decay = Math.pow(0.5, days / Math.max(state.halflife, 0.5));
+        val += e.impact * decay;
+      }
+    }
+    return val;
+  }
+
+  function buildModel(){
+    const today = new Date();
+    const todayMs = new Date(today.getFullYear(), today.getMonth(), today.getDate(), 12).getTime();
+
+    let minMs, maxMs;
+    if(state.events.length === 0){
+      minMs = todayMs - 7*DAY_MS;
+      maxMs = todayMs + 30*DAY_MS;
+    }else{
+      const dates = state.events.map(e => dateToMs(e.date));
+      minMs = Math.min(...dates) - 2*DAY_MS;
+      maxMs = todayMs + 45*DAY_MS;
+      minMs = Math.min(minMs, todayMs - 5*DAY_MS);
+    }
+
+    const totalDays = Math.max(1, Math.round((maxMs - minMs) / DAY_MS));
+    const step = Math.max(1, Math.ceil(totalDays / 160));
+
+    const actualPts = [];
+    const projPts = [];
+    let maxDev = 1;
+
+    for(let d = 0; d <= totalDays; d += step){
+      const ms = minMs + d*DAY_MS;
+      const val = happinessAt(ms);
+      maxDev = Math.max(maxDev, Math.abs(val - state.baseline));
+      const pt = { ms, val };
+      if(ms <= todayMs) actualPts.push(pt); else projPts.push(pt);
+    }
+    // ensure continuity + exact endpoints
+    if(actualPts.length === 0 || actualPts[actualPts.length-1].ms < todayMs){
+      actualPts.push({ ms: todayMs, val: happinessAt(todayMs) });
+    }
+    if(projPts.length === 0){
+      projPts.push({ ms: maxMs, val: happinessAt(maxMs) });
+    }
+    projPts.unshift(actualPts[actualPts.length-1]);
+
+    const current = happinessAt(todayMs);
+    maxDev = Math.max(maxDev, Math.abs(current - state.baseline), 1);
+
+    return { minMs, maxMs, todayMs, actualPts, projPts, maxDev, current, totalDays };
+  }
+
+  function impactLabel(v){
+    if(v <= -8) return 'devastating';
+    if(v <= -5) return 'rough';
+    if(v <= -2) return 'a real setback';
+    if(v < 0)   return 'a minor annoyance';
+    if(v === 0) return 'neutral';
+    if(v <= 2)  return 'a nice moment';
+    if(v <= 5)  return 'genuinely great';
+    if(v <= 8)  return 'huge';
+    return 'life-changing';
+  }
+
+  function fmt1(n){ return (Math.round(n*10)/10).toFixed(1); }
+
+  /* ============================================================
+     THREE.JS SCENE
+  ============================================================ */
+  const heroEl = document.getElementById('hero');
+  const tooltipEl = document.getElementById('tooltip');
+  const tLabelEl = document.getElementById('tLabel');
+  const tMetaEl = document.getElementById('tMeta');
+  const emptyHintEl = document.getElementById('emptyHint');
+
+  let renderer, scene, camera, clock;
+  let tubeActual = null, tubeProj = null, baselineLine = null, todayMarker = null, todayGlow = null;
+  let markerMeshes = [];
+  let particles = null;
+  let model = null;
+
+  // camera orbit state
+  let camTheta = 0.6, camPhi = 1.15, camRadius = 13;
+  const camTarget = new THREE.Vector3(0,0,0);
+  const camTargetGoal = new THREE.Vector3(0,0,0);
+  let dragging = false, lastX = 0, lastY = 0;
+
+  const raycaster = new THREE.Raycaster();
+  const mouseNDC = new THREE.Vector2(-10,-10);
+  let hoveredMarker = null;
+
+  function initScene(){
+    scene = new THREE.Scene();
+    scene.fog = new THREE.FogExp2(0x0d1116, 0.028);
+
+    camera = new THREE.PerspectiveCamera(42, heroEl.clientWidth/heroEl.clientHeight, 0.1, 200);
+
+    renderer = new THREE.WebGLRenderer({ antialias:true, alpha:true });
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio||1, 2));
+    renderer.setSize(heroEl.clientWidth, heroEl.clientHeight);
+    heroEl.insertBefore(renderer.domElement, heroEl.firstChild);
+
+    // lighting
+    scene.add(new THREE.AmbientLight(0x8a93a3, 0.55));
+    const dir = new THREE.DirectionalLight(0xffe2b0, 0.9);
+    dir.position.set(6, 10, 6);
+    scene.add(dir);
+    const dir2 = new THREE.DirectionalLight(0x6f8fd6, 0.25);
+    dir2.position.set(-8, 4, -6);
+    scene.add(dir2);
+
+    // floor grid
+    const grid = new THREE.GridHelper(34, 34, 0x3a4250, 0x232b38);
+    grid.position.y = -3.9;
+    grid.material.opacity = 0.5;
+    grid.material.transparent = true;
+    scene.add(grid);
+
+    const floorGeo = new THREE.PlaneGeometry(40, 40);
+    const floorMat = new THREE.MeshStandardMaterial({ color:0x11151c, roughness:0.95, metalness:0.05, transparent:true, opacity:0.6 });
+    const floor = new THREE.Mesh(floorGeo, floorMat);
+    floor.rotation.x = -Math.PI/2;
+    floor.position.y = -3.92;
+    scene.add(floor);
+
+    // baseline line (placeholder, rebuilt with data)
+    const baseGeo = new THREE.BufferGeometry();
+    const baseMat = new THREE.LineDashedMaterial({ color:0x7c8797, dashSize:0.35, gapSize:0.25, transparent:true, opacity:0.55 });
+    baselineLine = new THREE.Line(baseGeo, baseMat);
+    scene.add(baselineLine);
+
+    // today marker
+    const markerGeo = new THREE.CylinderGeometry(0.02, 0.02, 8, 8);
+    const markerMat = new THREE.MeshBasicMaterial({ color:0xe8a33d, transparent:true, opacity:0.55 });
+    todayMarker = new THREE.Mesh(markerGeo, markerMat);
+    scene.add(todayMarker);
+
+    const glowGeo = new THREE.SphereGeometry(0.5, 16, 16);
+    const glowMat = new THREE.MeshBasicMaterial({ color:0xe8a33d, transparent:true, opacity:0.12 });
+    todayGlow = new THREE.Mesh(glowGeo, glowMat);
+    scene.add(todayGlow);
+
+    // ambient particles
+    if(!reducedMotion){
+      const pCount = 220;
+      const pGeo = new THREE.BufferGeometry();
+      const positions = new Float32Array(pCount*3);
+      for(let i=0;i<pCount;i++){
+        positions[i*3] = (Math.random()-0.5)*40;
+        positions[i*3+1] = Math.random()*14 - 4;
+        positions[i*3+2] = (Math.random()-0.5)*30;
+      }
+      pGeo.setAttribute('position', new THREE.BufferAttribute(positions,3));
+      const pMat = new THREE.PointsMaterial({ color:0x8a93a3, size:0.035, transparent:true, opacity:0.35 });
+      particles = new THREE.Points(pGeo, pMat);
+      scene.add(particles);
+    }
+
+    clock = new THREE.Clock();
+
+    // interaction
+    const dom = renderer.domElement;
+    dom.style.cursor = 'grab';
+    dom.addEventListener('pointerdown', e => {
+      dragging = true; lastX = e.clientX; lastY = e.clientY; dom.style.cursor = 'grabbing';
+    });
+    window.addEventListener('pointerup', () => { dragging = false; dom.style.cursor = 'grab'; });
+    window.addEventListener('pointermove', e => {
+      if(dragging){
+        const dx = e.clientX - lastX, dy = e.clientY - lastY;
+        camTheta -= dx*0.0055;
+        camPhi -= dy*0.0045;
+        camPhi = Math.max(0.35, Math.min(1.45, camPhi));
+        lastX = e.clientX; lastY = e.clientY;
+      }
+      const rect = dom.getBoundingClientRect();
+      if(e.clientX>=rect.left && e.clientX<=rect.right && e.clientY>=rect.top && e.clientY<=rect.bottom){
+        mouseNDC.x = ((e.clientX-rect.left)/rect.width)*2-1;
+        mouseNDC.y = -((e.clientY-rect.top)/rect.height)*2+1;
+      }else{
+        mouseNDC.set(-10,-10);
+      }
+    });
+    dom.addEventListener('wheel', e => {
+      e.preventDefault();
+      camRadius += e.deltaY*0.012;
+      camRadius = Math.max(5, Math.min(28, camRadius));
+    }, { passive:false });
+
+    window.addEventListener('resize', onResize);
+    const ro = new ResizeObserver(onResize);
+    ro.observe(heroEl);
+
+    animate();
+  }
+
+  function onResize(){
+    if(!renderer) return;
+    const w = heroEl.clientWidth, h = heroEl.clientHeight;
+    if(w===0||h===0) return;
+    camera.aspect = w/h;
+    camera.updateProjectionMatrix();
+    renderer.setSize(w,h);
+  }
+
+  function colorLerp(a, b, t){
+    const c1 = new THREE.Color(a), c2 = new THREE.Color(b);
+    return c1.lerp(c2, Math.max(0,Math.min(1,t)));
+  }
+
+  function buildGradientTexture(pts, baseline, maxDev){
+    const w = 512, h = 8;
+    const canvas = document.createElement('canvas');
+    canvas.width = w; canvas.height = h;
+    const ctx = canvas.getContext('2d');
+    const rust = new THREE.Color(0xc1584b);
+    const moss = new THREE.Color(0x82a67d);
+    const amber = new THREE.Color(0xe8a33d);
+    for(let x=0; x<w; x++){
+      const frac = x/(w-1);
+      const idx = Math.min(pts.length-1, Math.floor(frac*(pts.length-1)));
+      const val = pts[idx].val;
+      const dev = (val - baseline)/maxDev; // -1..1
+      let col;
+      if(dev >= 0) col = colorLerp(0x9aa4b3, moss.getHex(), Math.min(1, dev*1.3));
+      else col = colorLerp(0x9aa4b3, rust.getHex(), Math.min(1, -dev*1.3));
+      if(Math.abs(dev) > 0.75) col = col.clone().lerp(amber, (Math.abs(dev)-0.75)*0.6);
+      ctx.fillStyle = '#' + col.getHexString();
+      ctx.fillRect(x, 0, 1, h);
+    }
+    const tex = new THREE.CanvasTexture(canvas);
+    tex.wrapS = THREE.ClampToEdgeWrapping;
+    tex.needsUpdate = true;
+    return tex;
+  }
+
+  function toVec3(pt, minMs, xScale, baseline, yScale, idx){
+    const x = (pt.ms - minMs)/DAY_MS * xScale;
+    const y = (pt.val - baseline) * yScale;
+    const z = Math.sin(idx*0.22) * 0.35 + Math.cos(idx*0.11)*0.2;
+    return new THREE.Vector3(x, y, z);
+  }
+
+  function rebuildCurve(){
+    model = buildModel();
+    const { minMs, todayMs, actualPts, projPts, maxDev } = model;
+
+    const totalDays = Math.max(model.totalDays, 14);
+    const xScale = 24/totalDays;
+    const yScale = 3.1/maxDev;
+
+    // clear old meshes
+    [tubeActual, tubeProj].forEach(m => { if(m){ scene.remove(m); m.geometry.dispose(); m.material.dispose(); } });
+    markerMeshes.forEach(m => scene.remove(m));
+    markerMeshes = [];
+
+    function makeTube(pts, opacity, dashed){
+      if(pts.length < 2) return null;
+      const vecs = pts.map((p,i)=> toVec3(p, minMs, xScale, state.baseline, yScale, i));
+      const curve = new THREE.CatmullRomCurve3(vecs);
+      const tubularSeg = Math.max(8, Math.min(220, pts.length*2));
+      const geo = new THREE.TubeGeometry(curve, tubularSeg, 0.075, 8, false);
+      const tex = buildGradientTexture(pts, state.baseline, maxDev);
+      const mat = new THREE.MeshStandardMaterial({
+        map: tex, roughness:0.35, metalness:0.25,
+        emissive: 0xe8a33d, emissiveIntensity:0.08,
+        transparent:true, opacity
+      });
+      const mesh = new THREE.Mesh(geo, mat);
+      scene.add(mesh);
+      return mesh;
+    }
+
+    tubeActual = makeTube(actualPts, 1.0, false);
+    tubeProj = makeTube(projPts, 0.4, true);
+
+    // baseline line spans full x range
+    const bStart = toVec3({ms:minMs, val:state.baseline}, minMs, xScale, state.baseline, yScale, 0);
+    const bEnd = toVec3({ms:model.maxMs, val:state.baseline}, minMs, xScale, state.baseline, yScale, 0);
+    bStart.z = 0; bEnd.z = 0;
+    baselineLine.geometry.setFromPoints([bStart, bEnd]);
+    baselineLine.computeLineDistances();
+
+    // today marker position
+    const todayVal = happinessAt(todayMs);
+    const todayPos = toVec3({ms:todayMs, val:todayVal}, minMs, xScale, state.baseline, yScale, 0);
+    todayMarker.position.set(todayPos.x, 0, todayPos.z);
+    todayGlow.position.set(todayPos.x, todayPos.y, todayPos.z);
+
+    // event markers
+    state.events.forEach(e => {
+      const ms = dateToMs(e.date);
+      const val = happinessAt(ms);
+      const idxApprox = Math.max(0, (ms-minMs)/DAY_MS);
+      const pos = toVec3({ms, val}, minMs, xScale, state.baseline, yScale, idxApprox*0.15);
+      const isPos = e.impact >= 0;
+      const geo = new THREE.SphereGeometry(0.12 + Math.min(0.1, Math.abs(e.impact)*0.008), 16, 16);
+      const mat = new THREE.MeshStandardMaterial({
+        color: isPos ? 0x82a67d : 0xc1584b,
+        emissive: isPos ? 0x4f6f4c : 0x6f2f27,
+        emissiveIntensity:0.6, roughness:0.4, metalness:0.3
+      });
+      const mesh = new THREE.Mesh(geo, mat);
+      mesh.position.copy(pos);
+      mesh.userData = { id: e.id, label: e.label, impact: e.impact, date: e.date };
+      scene.add(mesh);
+      markerMeshes.push(mesh);
+    });
+
+    // recenter camera target on curve midpoint (smooth via goal)
+    const allVecs = actualPts.concat(projPts).map((p,i)=> toVec3(p, minMs, xScale, state.baseline, yScale, i));
+    if(allVecs.length){
+      let sx=0, sy=0, sz=0;
+      allVecs.forEach(v=>{ sx+=v.x; sy+=v.y; sz+=v.z; });
+      camTargetGoal.set(sx/allVecs.length, sy/allVecs.length*0.5, sz/allVecs.length);
+    }
+
+    emptyHintEl.style.display = state.events.length ? 'none' : 'flex';
+  }
+
+  function focusEvent(id){
+    const mesh = markerMeshes.find(m => m.userData.id === id);
+    if(!mesh) return;
+    camTargetGoal.copy(mesh.position);
+    document.querySelectorAll('.event-item').forEach(el => el.classList.remove('focused'));
+    const row = document.querySelector('.event-item[data-id="'+id+'"]');
+    if(row) row.classList.add('focused');
+  }
+
+  function updateCamera(){
+    camTarget.lerp(camTargetGoal, 0.06);
+    camera.position.x = camTarget.x + camRadius*Math.sin(camPhi)*Math.sin(camTheta);
+    camera.position.y = camTarget.y + camRadius*Math.cos(camPhi);
+    camera.position.z = camTarget.z + camRadius*Math.sin(camPhi)*Math.cos(camTheta);
+    camera.lookAt(camTarget);
+  }
+
+  function updateHoverTooltip(){
+    if(!markerMeshes.length){ tooltipEl.classList.remove('show'); return; }
+    raycaster.setFromCamera(mouseNDC, camera);
+    const hits = raycaster.intersectObjects(markerMeshes);
+    if(hits.length){
+      const m = hits[0].object;
+      if(hoveredMarker !== m){
+        hoveredMarker = m;
+        m.scale.set(1.6,1.6,1.6);
+      }
+      const vec = m.position.clone().project(camera);
+      const rect = heroEl.getBoundingClientRect();
+      const x = (vec.x*0.5+0.5)*rect.width;
+      const y = (-vec.y*0.5+0.5)*rect.height;
+      tooltipEl.style.left = x+'px';
+      tooltipEl.style.top = y+'px';
+      const d = m.userData;
+      tLabelEl.textContent = d.label;
+      const dt = new Date(d.date+'T12:00:00');
+      tMetaEl.textContent = dt.toLocaleDateString(undefined,{month:'short',day:'numeric'}) + '  ·  ' + (d.impact>0?'+':'') + d.impact;
+      tooltipEl.classList.add('show');
+    }else{
+      if(hoveredMarker){ hoveredMarker.scale.set(1,1,1); hoveredMarker = null; }
+      tooltipEl.classList.remove('show');
+    }
+  }
+
+  function animate(){
+    requestAnimationFrame(animate);
+    if(!dragging && !reducedMotion){
+      camTheta += 0.0011;
+    }
+    updateCamera();
+    if(particles && !reducedMotion){
+      particles.rotation.y += 0.0004;
+    }
+    if(todayGlow){
+      const s = 1 + Math.sin(clock.getElapsedTime()*1.4)*0.12;
+      todayGlow.scale.set(s,s,s);
+    }
+    updateHoverTooltip();
+    renderer.render(scene, camera);
+  }
+
+  markerMeshes; // keep reference alive for closures
+
+  // click marker -> focus + scroll log
+  window.addEventListener('click', (e) => {
+    if(!renderer) return;
+    const rect = heroEl.getBoundingClientRect();
+    if(e.clientX<rect.left||e.clientX>rect.right||e.clientY<rect.top||e.clientY>rect.bottom) return;
+    raycaster.setFromCamera(mouseNDC, camera);
+    const hits = raycaster.intersectObjects(markerMeshes);
+    if(hits.length){
+      const id = hits[0].object.userData.id;
+      focusEvent(id);
+      const row = document.querySelector('.event-item[data-id="'+id+'"]');
+      if(row) row.scrollIntoView({ behavior:'smooth', block:'center' });
+    }
+  });
+
+  /* ============================================================
+     UI — readouts, form, list
+  ============================================================ */
+  const hudCurrent = document.getElementById('hudCurrent');
+  const hudBaseline = document.getElementById('hudBaseline');
+  const hudTrend = document.getElementById('hudTrend');
+  const hudHalflife = document.getElementById('hudHalflife');
+  const evCountEl = document.getElementById('evCount');
+  const logScroll = document.getElementById('logScroll');
+
+  function renderReadouts(){
+    const m = model || buildModel();
+    hudCurrent.innerHTML = fmt1(m.current) + '<small>/ 10</small>';
+    hudBaseline.innerHTML = fmt1(state.baseline) + '<small>/ 10</small>';
+    const trend = m.current - state.baseline;
+    hudTrend.className = 'hud-value ' + (Math.abs(trend)<0.15 ? '' : (trend>0?'moss':'rust'));
+    hudTrend.innerHTML = (trend>0?'&#8593; +':trend<0?'&#8595; ':'&#8212; ') + fmt1(Math.abs(trend));
+    hudHalflife.innerHTML = state.halflife + '<small>days</small>';
+  }
+
+  function renderEventList(){
+    evCountEl.textContent = state.events.length + (state.events.length===1?' logged':' logged');
+    if(state.events.length === 0){
+      logScroll.innerHTML = '<div class="log-empty">Nothing logged yet.</div>';
+      return;
+    }
+    const sorted = [...state.events].sort((a,b)=> dateToMs(b.date)-dateToMs(a.date));
+    logScroll.innerHTML = sorted.map(e => {
+      const isPos = e.impact >= 0;
+      const ms = dateToMs(e.date);
+      const daysAgo = Math.max(0, Math.round((Date.now()-ms)/DAY_MS));
+      const decay = Math.pow(0.5, daysAgo/Math.max(state.halflife,0.5))*100;
+      const dt = new Date(e.date+'T12:00:00');
+      const dateStr = dt.toLocaleDateString(undefined,{month:'short',day:'numeric'});
+      return '<div class="event-item" data-id="'+e.id+'">'
+        + '<span class="dot '+(isPos?'pos':'neg')+'"></span>'
+        + '<div class="ev-main">'
+          + '<div class="ev-label">'+escapeHtml(e.label)+'</div>'
+          + '<div class="ev-meta">'+dateStr+' · '+Math.round(decay)+'% influence left</div>'
+        + '</div>'
+        + '<span class="ev-impact '+(isPos?'pos':'neg')+'">'+(isPos?'+':'')+e.impact+'</span>'
+        + '<button class="ev-del" data-del="'+e.id+'" aria-label="Delete event">&times;</button>'
+      + '</div>';
+    }).join('');
+
+    logScroll.querySelectorAll('.event-item').forEach(row => {
+      row.addEventListener('click', (ev) => {
+        if(ev.target.closest('.ev-del')) return;
+        focusEvent(row.dataset.id);
+      });
+    });
+    logScroll.querySelectorAll('[data-del]').forEach(btn => {
+      btn.addEventListener('click', (ev) => {
+        ev.stopPropagation();
+        deleteEvent(btn.dataset.del);
+      });
+    });
+  }
+
+  function escapeHtml(s){
+    const d = document.createElement('div');
+    d.textContent = s;
+    return d.innerHTML;
+  }
+
+  function refreshAll(){
+    rebuildCurve();
+    renderReadouts();
+    renderEventList();
+    saveState();
+  }
+
+  function deleteEvent(id){
+    state.events = state.events.filter(e => e.id !== id);
+    refreshAll();
+  }
+
+  // form wiring
+  const evLabel = document.getElementById('evLabel');
+  const evDate = document.getElementById('evDate');
+  const evImpact = document.getElementById('evImpact');
+  const impactBadge = document.getElementById('impactBadge');
+  const impactWord = document.getElementById('impactWord');
+  const eventForm = document.getElementById('eventForm');
+
+  function todayISO(){
+    const d = new Date();
+    const m = String(d.getMonth()+1).padStart(2,'0');
+    const day = String(d.getDate()).padStart(2,'0');
+    return d.getFullYear()+'-'+m+'-'+day;
+  }
+  evDate.value = todayISO();
+
+  function updateImpactUI(){
+    const v = parseInt(evImpact.value,10);
+    impactBadge.textContent = (v>0?'+':'') + v;
+    impactBadge.style.color = v>0 ? 'var(--moss)' : v<0 ? 'var(--rust)' : 'var(--slate)';
+    impactWord.textContent = impactLabel(v);
+  }
+  evImpact.addEventListener('input', updateImpactUI);
+  updateImpactUI();
+
+  eventForm.addEventListener('submit', (e) => {
+    e.preventDefault();
+    const label = evLabel.value.trim();
+    if(!label) return;
+    state.events.push({
+      id: uid(),
+      label,
+      date: evDate.value || todayISO(),
+      impact: parseInt(evImpact.value,10)
+    });
+    evLabel.value = '';
+    evImpact.value = 0;
+    updateImpactUI();
+    evDate.value = todayISO();
+    refreshAll();
+  });
+
+  // settings wiring
+  const baselineSlider = document.getElementById('baselineSlider');
+  const baselineVal = document.getElementById('baselineVal');
+  const halflifeSlider = document.getElementById('halflifeSlider');
+  const halflifeVal = document.getElementById('halflifeVal');
+
+  baselineSlider.addEventListener('input', () => {
+    state.baseline = parseFloat(baselineSlider.value);
+    baselineVal.textContent = fmt1(state.baseline);
+    refreshAll();
+  });
+  halflifeSlider.addEventListener('input', () => {
+    state.halflife = parseInt(halflifeSlider.value,10);
+    halflifeVal.textContent = state.halflife + ' days';
+    refreshAll();
+  });
+
+  document.getElementById('resetBtn').addEventListener('click', async () => {
+    if(!confirm('Clear all logged events and reset settings? This cannot be undone.')) return;
+    state = { baseline:5, halflife:14, events:[] };
+    baselineSlider.value = 5; baselineVal.textContent = '5.0';
+    halflifeSlider.value = 14; halflifeVal.textContent = '14 days';
+    refreshAll();
+  });
+
+  /* ============================================================
+     INIT
+  ============================================================ */
+  (async function init(){
+    await loadState();
+    baselineSlider.value = state.baseline;
+    baselineVal.textContent = fmt1(state.baseline);
+    halflifeSlider.value = state.halflife;
+    halflifeVal.textContent = state.halflife + ' days';
+
+    initScene();
+    refreshAll();
+    heroEl.classList.add('ready');
+  })();
+
+})();
+</script>
+</body>
+</html>
